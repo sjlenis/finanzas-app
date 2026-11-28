@@ -110,7 +110,7 @@ class FinancialAssistant @Inject constructor(
         val text = plain(message + " " + card.description)
         val words = Regex("[a-z0-9]+").findAll(text).map { it.value }.toSet()
         val candidates = planning.observeObligations().first().filter { o ->
-            o.id in pendingIds && plain(o.name).split(Regex("[^a-z0-9]+")).any { w -> w.length >= 4 && w !in GENERIC_WORDS && w in words }
+            o.id in pendingIds && plain(o.name).split(Regex("[^a-z0-9]+")).any { w -> w.length >= 4 && w !in GENERIC_WORDS && words.any { similar(w, it) } }
         }
         val pick = candidates.minByOrNull { o ->
             val date = pendingIds.getValue(o.id).date
@@ -119,6 +119,27 @@ class FinancialAssistant @Inject constructor(
         } ?: return card
         val item = pendingIds.getValue(pick.id)
         return card.copy(obligationId = pick.id, obligationName = pick.name, obligationRemaining = item.remaining)
+    }
+
+    /** Igual o con un error de escritura ("trasporte" ~ "transporte"). */
+    private fun similar(a: String, b: String): Boolean {
+        if (a == b) return true
+        val allowed = when {
+            minOf(a.length, b.length) >= 8 -> 2
+            minOf(a.length, b.length) >= 5 -> 1
+            else -> 0
+        }
+        if (allowed == 0 || kotlin.math.abs(a.length - b.length) > allowed) return false
+        var prev = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) {
+            val cur = IntArray(b.length + 1)
+            cur[0] = i
+            for (j in 1..b.length) {
+                cur[j] = minOf(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1)
+            }
+            prev = cur
+        }
+        return prev[b.length] <= allowed
     }
 
     /** Después de guardar: abona el movimiento al pago fijo y dice cuánto falta. */

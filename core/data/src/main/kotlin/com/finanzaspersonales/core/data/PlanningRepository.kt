@@ -401,6 +401,34 @@ class PlanningRepository @Inject constructor(
         addObligationPartial(obligationId, month, amount, txId)
     }
 
+    /** Un ingreso o gasto ya registrado que se puede unir a un pago fijo. */
+    data class LinkableMovement(val id: Long, val description: String, val amount: Money, val date: LocalDate)
+
+    /** Ingresos (o gastos) del mes que aún no están unidos a ningún pago o ingreso fijo. */
+    suspend fun linkableMovements(month: YearMonth, income: Boolean): List<LinkableMovement> {
+        val from = month.atDay(1).atStartOfDay(BogotaTime.ZONE).toInstant().toEpochMilli()
+        val to = month.plusMonths(1).atDay(1).atStartOfDay(BogotaTime.ZONE).toInstant().toEpochMilli()
+        return dao.unlinkedTransactions(if (income) TransactionKind.INCOME.name else TransactionKind.EXPENSE.name, from, to).map {
+            LinkableMovement(
+                it.id, it.description, Money(it.amountCentavos).abs(),
+                Instant.ofEpochMilli(it.occurredAtEpochMs).atZone(BogotaTime.ZONE).toLocalDate(),
+            )
+        }
+    }
+
+    /**
+     * Une un movimiento ya registrado a un pago o ingreso fijo como abono del mes. No crea
+     * otro movimiento: el dinero ya está en la cuenta.
+     */
+    suspend fun linkMovement(obligationId: Long, month: YearMonth, transactionId: Long): Money = db.withTransaction {
+        val tx = requireNotNull(db.transactionDao().getById(transactionId)) { "El movimiento ya no existe" }
+        val o = requireNotNull(dao.getObligation(obligationId)) { "El pago fijo no existe" }
+        val wanted = if (o.isIncome) TransactionKind.INCOME else TransactionKind.EXPENSE
+        require(tx.kind == wanted) { if (o.isIncome) "Elige un ingreso" else "Elige un gasto" }
+        require(dao.partialsWithTransaction(transactionId) == 0) { "Ese movimiento ya está unido a un pago fijo" }
+        addObligationPartial(obligationId, month, Money(tx.amountCentavos).abs(), transactionId)
+    }
+
     /** Lo abonado en [month] a cada pago o ingreso fijo que aún no está completo. */
     fun observeObligationPartials(month: YearMonth): Flow<Map<Long, Money>> =
         dao.observeObligationPartials(month.toString()).map { list ->

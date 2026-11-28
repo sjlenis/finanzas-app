@@ -253,4 +253,29 @@ class FinancialAssistantTest {
         assistant.applyObligation(rest, assistant.save(rest, d))
         assertTrue(second in planning.observePaidObligations(month).first())
     }
+
+    @Test
+    fun reconoceElPagoFijoAunqueEsteMalEscrito() = runTest {
+        val d = data(defaultName = "Nequi")
+        val id = planning.saveObligation(null, "Transporte segunda quincena", Money.ofPesos(100_000), 30, isIncome = true, categoryId = null, accountId = null, active = true)
+        val card = requireNotNull(assistant.reply("Me ingresaron 50 mil de la quincena del trasporte", d).card)
+        assertEquals(id, card.obligationId)
+    }
+
+    @Test
+    fun unMovimientoYaRegistradoSeUneAlIngresoFijo() = runTest {
+        val d = data(defaultName = "Nequi")
+        val month = java.time.YearMonth.of(2026, 11)
+        val id = planning.saveObligation(null, "Transporte segunda quincena", Money.ofPesos(100_000), 30, isIncome = true, categoryId = null, accountId = null, active = true)
+        val card = requireNotNull(assistant.reply("Me pagaron 50 mil", d).card).copy(obligationId = null)
+        val txId = requireNotNull(assistant.save(card, d))
+
+        val options = planning.linkableMovements(month, income = true)
+        assertEquals(listOf(txId), options.map { it.id })
+        planning.linkMovement(id, month, txId)
+
+        assertEquals(Money.ofPesos(50_000), planning.observeObligationPartials(month).first()[id])
+        assertEquals(Money.ofPesos(50_000), balance("Nequi")) // no se crea otro movimiento
+        assertTrue(planning.linkableMovements(month, income = true).isEmpty())
+    }
 }

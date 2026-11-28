@@ -1,5 +1,6 @@
 package com.finanzaspersonales.feature.planning
 
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -53,6 +54,8 @@ fun CalendarRoute(onBack: () -> Unit, onOpenDebt: (Long) -> Unit, viewModel: Cal
     val message by viewModel.message.collectAsStateWithLifecycle()
     var form by remember { mutableStateOf<ObligationForm?>(null) }
     var selected by remember { mutableStateOf<UpcomingItem?>(null) }
+    var linking by remember { mutableStateOf<Pair<UpcomingItem, List<com.finanzaspersonales.core.data.PlanningRepository.LinkableMovement>>?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var deleting by remember { mutableStateOf<Long?>(null) }
     var editingRate by remember { mutableStateOf(false) }
     val overview = state.overview
@@ -104,6 +107,30 @@ fun CalendarRoute(onBack: () -> Unit, onOpenDebt: (Long) -> Unit, viewModel: Cal
         }
     }
 
+    linking?.let { (item, movements) ->
+        AlertDialog(
+            onDismissRequest = { linking = null },
+            title = { Text("¿Cuál es de ${item.name}?") },
+            text = {
+                DialogColumn {
+                    if (movements.isEmpty()) {
+                        Note(
+                            if (item.type == UpcomingType.INCOME) "No hay ingresos de este mes sin unir a un pago fijo."
+                            else "No hay gastos de este mes sin unir a un pago fijo.",
+                        )
+                    } else {
+                        Note("Se abona a ${item.name} sin crear otro movimiento: el dinero ya está en tu cuenta.")
+                        movements.forEach { m ->
+                            TextButton(onClick = { linking = null; viewModel.link(item.id, m.id) {} }, modifier = Modifier.fillMaxWidth()) {
+                                Text("${m.description} · ${formatShortDate(m.date)} · ${m.amount.formatCop()}", modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { linking = null }) { Text("Cerrar") } },
+        )
+    }
     selected?.let { item ->
         val obligation = state.obligations.firstOrNull { it.id == item.id } ?: return@let
         ItemDialog(
@@ -113,6 +140,11 @@ fun CalendarRoute(onBack: () -> Unit, onOpenDebt: (Long) -> Unit, viewModel: Cal
             onDismiss = { selected = null },
             onMarkPaid = { accountId, paid, updateRate -> viewModel.markPaid(item.id, accountId, paid, item.usdAmount, updateRate) { selected = null } },
             onPayPart = { accountId, digits -> viewModel.payPart(item.id, accountId, digits) { selected = null } },
+            onLink = {
+                val target = item
+                selected = null
+                scope.launch { linking = target to viewModel.linkable(target.type == UpcomingType.INCOME) }
+            },
             onUnmark = { viewModel.unmarkPaid(item.id) { selected = null } },
             onEdit = { selected = null; form = ObligationForm.from(obligation) },
         )
@@ -195,6 +227,7 @@ private fun ItemDialog(
     onDismiss: () -> Unit,
     onMarkPaid: (accountId: Long?, paidDigits: String, updateRate: Boolean) -> Unit,
     onPayPart: (accountId: Long?, digits: String) -> Unit,
+    onLink: () -> Unit,
     onUnmark: () -> Unit,
     onEdit: () -> Unit,
 ) {
@@ -240,6 +273,11 @@ private fun ItemDialog(
                         }
                     }
                     Note("Si eliges una cuenta, se crea el movimiento con la fecha de hoy y se actualiza el saldo.")
+                    if (!usd) {
+                        TextButton(onClick = onLink) {
+                            Text(if (income) "Ya lo registré: elegir el ingreso" else "Ya lo registré: elegir el gasto")
+                        }
+                    }
                 }
             }
         },

@@ -112,6 +112,25 @@ interface PlanningDao {
     @Query("DELETE FROM obligation_partials WHERE obligation_id = :obligationId AND period = :period")
     suspend fun deleteObligationPartials(obligationId: Long, period: String)
 
+    /**
+     * Movimientos confirmados de un tipo en un rango que aún no están unidos a ningún pago
+     * o ingreso fijo: los que se pueden vincular desde el calendario.
+     */
+    @Query(
+        """
+        SELECT * FROM transactions
+        WHERE kind = :kind AND status = 'CONFIRMED' AND occurred_at >= :from AND occurred_at < :to
+          AND id NOT IN (SELECT transaction_id FROM obligation_partials WHERE transaction_id IS NOT NULL)
+          AND id NOT IN (SELECT transaction_id FROM obligation_payments WHERE transaction_id IS NOT NULL)
+        ORDER BY occurred_at DESC
+        LIMIT 30
+        """,
+    )
+    suspend fun unlinkedTransactions(kind: String, from: Long, to: Long): List<com.finanzaspersonales.core.database.entity.TransactionEntity>
+
+    @Query("SELECT COUNT(*) FROM obligation_partials WHERE transaction_id = :transactionId")
+    suspend fun partialsWithTransaction(transactionId: Long): Int
+
     // ---------------------------------------------------------------- historial para cálculos
     /**
      * Ingresos, gastos y gastos esenciales por mes. [offsetSeconds] desplaza a hora de

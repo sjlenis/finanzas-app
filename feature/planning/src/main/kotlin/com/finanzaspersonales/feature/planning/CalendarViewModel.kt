@@ -111,6 +111,14 @@ class CalendarViewModel @Inject constructor(
         }.onSuccess { onDone() }.onFailure { _message.value = it.message }
     }
 
+    /** Ingresos o gastos del mes que se pueden unir a un pago fijo. */
+    suspend fun linkable(income: Boolean) = planning.linkableMovements(month, income)
+
+    fun link(id: Long, transactionId: Long, onDone: () -> Unit) = viewModelScope.launch {
+        runCatching { planning.linkMovement(id, month, transactionId) }
+            .onSuccess { onDone() }.onFailure { _message.value = it.message }
+    }
+
     /** Abona solo una parte del pago o ingreso fijo de este mes. */
     fun payPart(id: Long, accountId: Long?, digits: String, onDone: () -> Unit) = viewModelScope.launch {
         runCatching {
