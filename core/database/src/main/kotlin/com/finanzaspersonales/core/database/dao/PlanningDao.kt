@@ -12,6 +12,7 @@ import com.finanzaspersonales.core.database.entity.DebtPaymentEntity
 import com.finanzaspersonales.core.database.entity.GoalContributionEntity
 import com.finanzaspersonales.core.database.entity.ObligationEntity
 import com.finanzaspersonales.core.database.entity.ObligationPaymentEntity
+import com.finanzaspersonales.core.database.entity.ObligationPartialEntity
 import com.finanzaspersonales.core.database.entity.SavingsGoalEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -104,6 +105,31 @@ interface PlanningDao {
     @Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE) suspend fun insertObligationPayment(payment: ObligationPaymentEntity): Long
     @Query("DELETE FROM obligation_payments WHERE obligation_id = :obligationId AND period = :period")
     suspend fun deleteObligationPayment(obligationId: Long, period: String)
+    @Insert suspend fun insertObligationPartial(partial: ObligationPartialEntity): Long
+    @Query("SELECT COALESCE(SUM(amount_centavos), 0) FROM obligation_partials WHERE obligation_id = :obligationId AND period = :period")
+    suspend fun partialSum(obligationId: Long, period: String): Long
+    @Query("SELECT * FROM obligation_partials WHERE period = :period") fun observeObligationPartials(period: String): Flow<List<ObligationPartialEntity>>
+    @Query("DELETE FROM obligation_partials WHERE obligation_id = :obligationId AND period = :period")
+    suspend fun deleteObligationPartials(obligationId: Long, period: String)
+
+    /**
+     * Movimientos confirmados de un tipo en un rango que aún no están unidos a ningún pago
+     * o ingreso fijo: los que se pueden vincular desde el calendario.
+     */
+    @Query(
+        """
+        SELECT * FROM transactions
+        WHERE kind = :kind AND status = 'CONFIRMED' AND occurred_at >= :from AND occurred_at < :to
+          AND id NOT IN (SELECT transaction_id FROM obligation_partials WHERE transaction_id IS NOT NULL)
+          AND id NOT IN (SELECT transaction_id FROM obligation_payments WHERE transaction_id IS NOT NULL)
+        ORDER BY occurred_at DESC
+        LIMIT 30
+        """,
+    )
+    suspend fun unlinkedTransactions(kind: String, from: Long, to: Long): List<com.finanzaspersonales.core.database.entity.TransactionEntity>
+
+    @Query("SELECT COUNT(*) FROM obligation_partials WHERE transaction_id = :transactionId")
+    suspend fun partialsWithTransaction(transactionId: Long): Int
 
     // ---------------------------------------------------------------- historial para cálculos
     /**
